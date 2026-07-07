@@ -82,13 +82,14 @@ function render(query) {
   if (currentResults.length === 0) {
     results.innerHTML = '<div class="search-item search-item--empty"><span class="name">Nenhum resultado</span></div>';
     results.classList.add('visible');
+    input.setAttribute('aria-expanded', 'true');
     return;
   }
 
   results.innerHTML = currentResults
     .map(
       (r, i) =>
-        `<div class="search-item" data-index="${i}" data-code="${escapeHtml(r.code)}" role="option">` +
+        `<div class="search-item" id="search-option-${i}" data-index="${i}" data-code="${escapeHtml(r.code)}" role="option" aria-selected="${i === activeIndex}">` +
         `<span class="name">${highlightMatch(r.name, query)}</span>` +
         `<span class="pop">${fmtPop(r.pop)}</span>` +
         `</div>`
@@ -96,6 +97,7 @@ function render(query) {
     .join('');
 
   results.classList.add('visible');
+  input.setAttribute('aria-expanded', 'true');
 
   results.querySelectorAll('.search-item[data-code]').forEach((el) => {
     el.addEventListener('click', () => selectResult(el.dataset.code));
@@ -128,13 +130,17 @@ function highlightMatch(text, query) {
 function updateActiveItem() {
   results.querySelectorAll('.search-item').forEach((el, i) => {
     el.classList.toggle('active', i === activeIndex);
+    el.setAttribute('aria-selected', String(i === activeIndex));
   });
   const activeEl = results.querySelector('.search-item.active');
+  input.setAttribute('aria-activedescendant', activeEl?.id || '');
   activeEl?.scrollIntoView({ block: 'nearest' });
 }
 
 function hide() {
   results.classList.remove('visible');
+  input.setAttribute('aria-expanded', 'false');
+  input.removeAttribute('aria-activedescendant');
   activeIndex = -1;
 }
 

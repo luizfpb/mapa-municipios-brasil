@@ -33,6 +33,7 @@ jobs:
       - run: pip install -r scripts/requirements.txt
 
       - run: python -m unittest tests/test_pipeline.py
+      - run: python scripts/validate_data.py
 
       - run: npm ci
       - run: npm run lint

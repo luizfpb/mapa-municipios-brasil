@@ -96,7 +96,7 @@ pip install -r requirements.txt
 python build.py
 ```
 
-Os JSONs são gerados em `public/data/` e ficam commitados no repositório. O CI **não** roda o pipeline Python; apenas builda o frontend.
+Os JSONs são gerados em `public/data/` e ficam commitados no repositório. O CI valida os artefatos com `python scripts/validate_data.py`; a reconstrução completa via `scripts/build.py` continua manual.
 
 ### Linting e formatação
 

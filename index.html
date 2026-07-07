@@ -78,6 +78,10 @@
             placeholder="Digite o nome do município..."
             autocomplete="off"
             maxlength="100"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls="search-results"
+            aria-expanded="false"
           />
           <div id="search-results" role="listbox" aria-label="Resultados da busca"></div>
         </div>
@@ -143,7 +147,7 @@
     <div id="map-container">
       <button id="sidebar-toggle" title="Alternar painel" aria-label="Alternar painel lateral">&#9776;</button>
       <div id="radius-banner" aria-live="polite">Clique no mapa para definir o centro do raio</div>
-      <div id="map"></div>
+      <div id="map" role="region" aria-label="Mapa coropletico dos municipios brasileiros" tabindex="0"></div>
       <div id="debug-log" aria-hidden="true"></div>
 
       <div id="comparison-panel" class="hidden">

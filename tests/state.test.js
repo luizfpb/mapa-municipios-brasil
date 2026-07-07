@@ -23,6 +23,13 @@ beforeEach(async () => {
   state.ui.activeGroup = 'A';
   state.ui.activeUFs = null;
   state.ui.hoveredMuni = null;
+  state.ui.activePanel = null;
+  state.ui.compareA = 'populacao';
+  state.ui.compareB = 'renda';
+  state.ui.scatterX = 'renda';
+  state.ui.scatterY = 'educacao';
+  state.ui.aggregateIndicator = 'populacao';
+  state.ui.aggregateLevel = 'uf';
 });
 
 describe('select / deselect', () => {
@@ -60,6 +67,22 @@ describe('toggleSelect', () => {
     state.select('3100104');
     state.toggleSelect('3100104');
     assert.equal(state.selection.has('3100104'), false);
+  });
+});
+
+describe('selectMany', () => {
+  it('seleciona varios codigos com um grupo', () => {
+    const changed = state.selectMany(['3100104', '3550308'], 'B');
+    assert.equal(changed, 2);
+    assert.equal(state.selection.get('3100104'), 'B');
+    assert.equal(state.selection.get('3550308'), 'B');
+  });
+
+  it('ignora codigos ja selecionados', () => {
+    state.select('3100104');
+    const changed = state.selectMany(['3100104', '3550308'], 'A');
+    assert.equal(changed, 1);
+    assert.equal(state.selection.size, 2);
   });
 });
 

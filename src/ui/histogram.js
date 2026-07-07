@@ -61,7 +61,7 @@ function rebuild() {
   highlightedBin = -1;
 
   updateTitle(themeId, hasSelection, hasUFFilter, values.length);
-  renderChart(bins, themeId);
+  renderChart(bins);
 }
 
 function collectValues(themeId, subvar, hasSelection, hasUFFilter) {
@@ -199,7 +199,7 @@ function updateTitle(themeId, hasSelection, hasUFFilter, count) {
   $title.textContent = `${label}${scope}`;
 }
 
-async function renderChart(bins, themeId) {
+async function renderChart(bins) {
   const container = $canvas.parentElement;
   if (container) container.classList.remove('hidden');
 

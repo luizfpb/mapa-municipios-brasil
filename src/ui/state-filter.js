@@ -82,6 +82,8 @@ function buildDropdown() {
 
   wrap.appendChild($dropdown);
   $container.appendChild(wrap);
+  syncCheckboxes();
+  updateButtonLabel();
 }
 
 function createCheckItem(value, label, checked) {
@@ -138,6 +140,28 @@ function onCheckChange(value, checked) {
   updateButtonLabel();
   state.emit('filter:changed');
   zoomToUFs();
+}
+
+export function setActiveUFs(ufs, opts = {}) {
+  const selected = new Set((ufs || []).filter(Boolean));
+  state.ui.activeUFs = selected.size > 0 ? selected : null;
+  syncCheckboxes();
+  updateButtonLabel();
+  state.emit('filter:changed');
+  if (opts.zoom) zoomToUFs();
+}
+
+function syncCheckboxes() {
+  if (!$dropdown) return;
+  const active = state.ui.activeUFs;
+  const allCb = $dropdown.querySelector('input[value="__all__"]');
+  const ufCbs = [...$dropdown.querySelectorAll('input')].filter(
+    (cb) => cb.value !== '__all__'
+  );
+  if (allCb) allCb.checked = !active || active.size === 0;
+  ufCbs.forEach((cb) => {
+    cb.checked = !!active?.has(cb.value);
+  });
 }
 
 function updateButtonLabel() {

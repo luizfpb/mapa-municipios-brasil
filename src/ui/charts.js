@@ -10,6 +10,7 @@ export async function loadChartJS() {
         mod.BarElement,
         mod.LineController,
         mod.LineElement,
+        mod.ScatterController,
         mod.PointElement,
         mod.ArcElement,
         mod.DoughnutController,
@@ -33,7 +34,7 @@ export function buildChartOptions(overrides = {}) {
   const bgSecondary = style.getPropertyValue('--bg-secondary').trim() || '#181a22';
   const textPrimary = style.getPropertyValue('--text-primary').trim() || '#e4e6ed';
 
-  return {
+  const base = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
@@ -66,6 +67,32 @@ export function buildChartOptions(overrides = {}) {
         grid: { color: border },
       },
     },
+  };
+
+  return {
+    ...base,
     ...overrides,
+    plugins: {
+      ...base.plugins,
+      ...(overrides.plugins || {}),
+      legend: {
+        ...base.plugins.legend,
+        ...(overrides.plugins?.legend || {}),
+      },
+      tooltip: {
+        ...base.plugins.tooltip,
+        ...(overrides.plugins?.tooltip || {}),
+      },
+    },
+    scales: {
+      x: {
+        ...base.scales.x,
+        ...(overrides.scales?.x || {}),
+      },
+      y: {
+        ...base.scales.y,
+        ...(overrides.scales?.y || {}),
+      },
+    },
   };
 }

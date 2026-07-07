@@ -2,20 +2,21 @@
 //
 // Tudo vem de JSONs locais gerados por scripts/build.py.
 // Zero chamadas ao SIDRA em runtime = carregamento rapido.
-// Se o JSON local falhar, tenta IBGE direto como fallback.
+// Em producao, JSON local e obrigatorio; fallback IBGE fica restrito ao dev.
 
 import { feature as topoFeature } from 'topojson-client';
-import { fetchRetry, fetchJSON } from './utils/fetch.js';
+import { fetchJSON } from './utils/fetch.js';
 import { dbg } from './utils/debug.js';
 import * as state from './state.js';
 
 const BASE = `${import.meta.env.BASE_URL}data/`;
+const ENABLE_RUNTIME_IBGE_FALLBACK = import.meta.env.DEV;
 
 const FALLBACK = {
   mesh: 'https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?formato=application/json&qualidade=minima&intrarregiao=municipio',
   states: 'https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?formato=application/json&qualidade=minima&intrarregiao=UF',
   names: 'https://servicodados.ibge.gov.br/api/v1/localidades/municipios',
-  pop: 'https://apisidra.ibge.gov.br/values/t/9514/n6/all/v/93/p/last%201/c2/6794/c287/100362/c286/113635',
+  pop: 'https://apisidra.ibge.gov.br/values/t/9514/n6/all/v/93/p/2022/c2/6794/c287/100362/c286/113635',
 };
 
 export const THEMES = {
@@ -83,7 +84,9 @@ async function loadLocalOrFallback(localFile, fallbackUrl, timeout = 30000) {
     return await fetchJSON(BASE + localFile, { timeout: 10000, retries: 0 });
   } catch (_) {
     dbg(`Local ${localFile} nao encontrado, usando fallback...`, 'warn');
-    if (fallbackUrl) return await fetchJSON(fallbackUrl, { timeout, retries: 2 });
+    if (fallbackUrl && ENABLE_RUNTIME_IBGE_FALLBACK) {
+      return await fetchJSON(fallbackUrl, { timeout, retries: 2 });
+    }
     throw new Error(`${localFile} nao encontrado. Rode: cd scripts && python build.py`);
   }
 }
@@ -141,6 +144,10 @@ export async function loadNames(onProgress) {
     dbg('municipios.json nao encontrado, usando fallback IBGE...', 'warn');
   }
 
+  if (!ENABLE_RUNTIME_IBGE_FALLBACK) {
+    throw new Error('municipios.json nao encontrado. Rode: cd scripts && python build.py');
+  }
+
   // fallback: API de localidades
   try {
     const data = await fetchJSON(FALLBACK.names, { timeout: 30000 });
@@ -167,6 +174,11 @@ export async function loadPopulation(onProgress) {
   }
 
   onProgress(70, 'Baixando população (SIDRA)...');
+  if (!ENABLE_RUNTIME_IBGE_FALLBACK) {
+    dbg('Pop fallback bloqueado em producao.', 'error');
+    return;
+  }
+
   try {
     const data = await fetchJSON(FALLBACK.pop, { timeout: 60000 });
     if (!data || data.length < 2) return;
@@ -238,6 +250,9 @@ export async function loadTheme(themeId) {
   try {
     dbg(`Carregando ${theme.file}...`);
     const json = await fetchJSON(BASE + theme.file, { timeout: 10000, retries: 0 });
+    if (!json || typeof json !== 'object' || Array.isArray(json)) {
+      return { success: false, message: 'Arquivo de dados malformado.' };
+    }
 
     const cache = new Map();
     for (const [code, value] of Object.entries(json)) {

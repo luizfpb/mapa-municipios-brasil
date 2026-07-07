@@ -25,12 +25,16 @@ import * as ranking from './ui/ranking.js';
 import * as histogram from './ui/histogram.js';
 import * as stateFilter from './ui/state-filter.js';
 import * as themeToggle from './ui/theme-toggle.js';
+import * as aggregation from './ui/aggregation.js';
+import * as scatter from './ui/scatter.js';
 
 const $overlay = document.getElementById('loading-overlay');
 const $progressBar = document.getElementById('progress-bar');
 const $loadingStatus = document.getElementById('loading-status');
 const $loadingError = document.getElementById('loading-error');
 const $dismissError = document.getElementById('dismiss-error');
+let mapRef = null;
+let hashRestoreView = null;
 
 function setProgress(pct, text) {
   $progressBar.style.width = `${pct}%`;
@@ -61,6 +65,20 @@ function encodeHash() {
   const codesB = state.getGroupCodes('B');
   if (codesA.length > 0) parts.push(`a=${codesA.join(',')}`);
   if (codesB.length > 0) parts.push(`b=${codesB.join(',')}`);
+  if (state.ui.activeUFs?.size > 0) parts.push(`uf=${[...state.ui.activeUFs].join(',')}`);
+  if (state.ui.activePanel) parts.push(`p=${state.ui.activePanel}`);
+  if (state.ui.compareA) parts.push(`ca=${state.ui.compareA}`);
+  if (state.ui.compareB) parts.push(`cb=${state.ui.compareB}`);
+  if (state.ui.scatterX) parts.push(`x=${state.ui.scatterX}`);
+  if (state.ui.scatterY) parts.push(`y=${state.ui.scatterY}`);
+  if (state.ui.aggregateIndicator) parts.push(`ag=${state.ui.aggregateIndicator}`);
+  if (state.ui.aggregateLevel) parts.push(`agl=${state.ui.aggregateLevel}`);
+  if (mapRef) {
+    const center = mapRef.getCenter();
+    parts.push(`lat=${center.lat.toFixed(4)}`);
+    parts.push(`lng=${center.lng.toFixed(4)}`);
+    parts.push(`z=${mapRef.getZoom()}`);
+  }
   return '#' + parts.join('&');
 }
 
@@ -78,6 +96,17 @@ function restoreFromHash() {
   const subvar = params.get('sv');
   const aStr = params.get('a');
   const bStr = params.get('b');
+  const ufStr = params.get('uf');
+  const panel = params.get('p');
+  const compareA = params.get('ca');
+  const compareB = params.get('cb');
+  const scatterX = params.get('x');
+  const scatterY = params.get('y');
+  const aggregateIndicator = params.get('ag');
+  const aggregateLevel = params.get('agl');
+  const lat = parseFloat(params.get('lat'));
+  const lng = parseFloat(params.get('lng'));
+  const zoom = parseInt(params.get('z'), 10);
 
   if (themeId && data.THEMES[themeId]) {
     const $sel = document.getElementById('theme-select');
@@ -100,6 +129,24 @@ function restoreFromHash() {
     }
   }
 
+  if (ufStr) {
+    stateFilter.setActiveUFs(ufStr.split(',').map((uf) => uf.trim()).filter(Boolean), { zoom: false });
+  }
+
+  if (compareA) state.ui.compareA = compareA;
+  if (compareB) state.ui.compareB = compareB;
+  if (scatterX) state.ui.scatterX = scatterX;
+  if (scatterY) state.ui.scatterY = scatterY;
+  if (aggregateIndicator) state.ui.aggregateIndicator = aggregateIndicator;
+  if (aggregateLevel === 'uf' || aggregateLevel === 'region') state.ui.aggregateLevel = aggregateLevel;
+  if (['aggregation', 'scatter', 'comparison'].includes(panel)) {
+    state.ui.activePanel = panel;
+  }
+
+  if (!isNaN(lat) && !isNaN(lng) && !isNaN(zoom)) {
+    hashRestoreView = { lat, lng, zoom };
+  }
+
   if (state.selection.size > 0) {
     state.emit('selection:changed');
   }
@@ -111,6 +158,7 @@ async function boot() {
   dbg('Boot iniciado');
 
   const map = createMap();
+  mapRef = map;
 
   // init de todos os modulos de UI
   themeToggle.init();
@@ -126,12 +174,17 @@ async function boot() {
   ranking.init();
   histogram.init();
   stateFilter.init();
+  aggregation.init();
+  scatter.init();
 
   state.on('selection:changed', refreshStyles);
 
   state.on('selection:changed', updateHash);
   state.on('theme:changed', updateHash);
   state.on('subvar:changed', updateHash);
+  state.on('filter:changed', updateHash);
+  state.on('view:changed', updateHash);
+  state.on('analysis:changed', updateHash);
 
   $dismissError.addEventListener('click', () => {
     $overlay.classList.add('hidden');
@@ -156,14 +209,30 @@ async function boot() {
     restoreFromHash();
 
     if (state.ui.activeTheme !== 'populacao') {
-      await data.loadTheme(state.ui.activeTheme);
+      const themeResult = await data.loadTheme(state.ui.activeTheme);
+      if (!themeResult.success) {
+        showError(themeResult.message || 'Tema do link indisponivel.');
+        state.ui.activeTheme = 'populacao';
+        state.ui.activeSubvar = null;
+      }
     }
 
     // sincroniza os selects de tema/subvar com o estado restaurado do hash
     themeSelector.syncUI();
+    aggregation.syncUI();
+    scatter.syncUI();
 
     choropleth.reapplyAll();
     choropleth.updateLegend(map);
+
+    if (hashRestoreView) {
+      map.setView([hashRestoreView.lat, hashRestoreView.lng], hashRestoreView.zoom);
+    }
+    map.on('moveend', updateHash);
+
+    if (state.ui.activePanel === 'aggregation') aggregation.show();
+    if (state.ui.activePanel === 'scatter') scatter.show();
+    if (state.ui.activePanel === 'comparison' && state.selection.size > 0) comparison.show();
 
     hideOverlay();
     dbg('Boot completo');

@@ -31,10 +31,11 @@ export function syncUI() {
       .map((sv) => `<option value="${sv.id}">${sv.label}</option>`)
       .join('');
     $subvar.classList.remove('hidden');
-    if (state.ui.activeSubvar) {
-      $subvar.value = state.ui.activeSubvar;
-    }
+    const valid = theme.subvars.some((sv) => sv.id === state.ui.activeSubvar);
+    state.ui.activeSubvar = valid ? state.ui.activeSubvar : theme.subvars[0].id;
+    $subvar.value = state.ui.activeSubvar;
   } else {
+    state.ui.activeSubvar = null;
     $subvar.classList.add('hidden');
   }
 }
@@ -43,6 +44,7 @@ async function onThemeChange() {
   const themeId = $theme.value;
   const theme = data.THEMES[themeId];
   if (!theme) return;
+  const previousTheme = state.ui.activeTheme;
 
   dbg(`Tema selecionado: ${themeId}`);
 
@@ -60,6 +62,8 @@ async function onThemeChange() {
   if (result.success) {
     applyTheme(themeId, theme);
   } else {
+    $theme.value = previousTheme;
+    syncUI();
     showSubvarMessage(result.message || 'Dados indisponíveis.');
     dbg(`Tema ${themeId}: ${result.message}`, 'warn');
   }

@@ -93,6 +93,15 @@
     width: calc(100vw - 24px);
     right: 12px;
   }
+
+  .map-action-aggregate { right: 118px; }
+  .map-action-scatter { right: 214px; }
+
+  .analysis-panel {
+    width: calc(100vw - 24px);
+    right: 12px;
+    max-height: 62vh;
+  }
 }
 
 @media (max-width: 480px) {
@@ -100,4 +109,12 @@
   .controls-section { padding: 10px 14px; }
   .radius-controls { flex-wrap: wrap; }
   .btn-row { flex-wrap: wrap; }
+  .analysis-controls { grid-template-columns: 1fr; }
+  .map-action {
+    top: 56px;
+    font-size: 11px;
+    padding: 6px 9px;
+  }
+  .map-action-aggregate { right: 12px; }
+  .map-action-scatter { right: 104px; }
 }

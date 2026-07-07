@@ -45,6 +45,13 @@ export const ui = {
   popLoaded: false,
   activeUFs: null,       // null = todos, Set<string> = UFs filtradas
   hoveredMuni: null,     // codigo do municipio em hover, ou null
+  activePanel: null,
+  compareA: 'populacao',
+  compareB: 'renda',
+  scatterX: 'renda',
+  scatterY: 'educacao',
+  aggregateIndicator: 'populacao',
+  aggregateLevel: 'uf',
 };
 
 // -- Helpers de selecao --
@@ -60,6 +67,17 @@ export function select(code) {
   if (selection.has(code)) return;
   selection.set(code, ui.activeGroup);
   emit('selection:changed');
+}
+
+export function selectMany(codes, group = ui.activeGroup) {
+  let changed = 0;
+  for (const code of codes) {
+    if (selection.has(code)) continue;
+    selection.set(code, group);
+    changed++;
+  }
+  if (changed > 0) emit('selection:changed');
+  return changed;
 }
 
 export function deselect(code) {

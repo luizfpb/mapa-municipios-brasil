@@ -103,17 +103,17 @@ function executeRadius(latlng) {
 
   // pre-filtro por bounding box antes do teste caro booleanIntersects
   const circleBounds = L.geoJSON(circ).getBounds();
-  let count = 0;
+  const codes = [];
   state.muniLayers.forEach((layer, code) => {
     try {
       if (!layer.getBounds().intersects(circleBounds)) return;
       if (booleanIntersects(circ, layer.feature)) {
-        state.select(code);
-        count++;
+        codes.push(code);
       }
     } catch (_) {}
   });
 
+  const count = state.selectMany(codes);
   dbg(`Selecionados por raio: ${count}`);
 }
 

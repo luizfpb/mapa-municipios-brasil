@@ -30,8 +30,7 @@ test.describe('Boot', () => {
       return window.__geodemo_state?.muniLayers?.size || 0;
     });
 
-    // deve ter ~5570 municipios (tolerancia pra malha simplificada)
-    expect(layerCount).toBeGreaterThan(5000);
+    expect(layerCount).toBe(5570);
   });
 
   test('stats panel mostra variavel ativa', async ({ page }) => {

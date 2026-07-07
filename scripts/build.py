@@ -29,6 +29,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 SIDRA = "https://apisidra.ibge.gov.br/values"
 META = "https://servicodados.ibge.gov.br/api/v3/agregados/{}/metadados"
 TIMEOUT = 120
+CENSO_PERIOD = "2022"
+EXPECTED_MUNICIPALITIES = 5570
 
 UFS = [
     12, 27, 16, 13, 29, 23, 53, 32, 52, 21, 51, 50,
@@ -75,6 +77,48 @@ def parse_float(s):
         return None
 
 
+def normalize_muni_code(raw):
+    """Normaliza codigo IBGE municipal para string de 7 digitos."""
+    code = re.sub(r"\D", "", str(raw or "").strip())
+    if not code:
+        return None
+    if len(code) < 7:
+        code = code.zfill(7)
+    if len(code) != 7:
+        return None
+    return code
+
+
+def collect_topo_codes(topo):
+    obj_key = next(iter(topo.get("objects", {})), None)
+    if not obj_key:
+        return set()
+
+    codes = set()
+
+    def visit(geometry):
+        if not geometry:
+            return
+        if geometry.get("type") == "GeometryCollection":
+            for child in geometry.get("geometries", []):
+                visit(child)
+            return
+        code = normalize_muni_code((geometry.get("properties") or {}).get("codarea"))
+        if code:
+            codes.add(code)
+
+    visit(topo["objects"][obj_key])
+    return codes
+
+
+def load_mesh_codes():
+    path = OUT / "mesh.json"
+    if not path.exists():
+        return set()
+    with open(path, encoding="utf-8") as f:
+        return collect_topo_codes(json.load(f))
+
+
 def detect_keys(header):
     """Descobre qual coluna e codigo do municipio e qual e o valor."""
     ck, vk = "D3C", "V"
@@ -85,6 +129,30 @@ def detect_keys(header):
         elif h in ("valor", "value"):
             vk = k
     return ck, vk
+
+
+def find_dimension_keys(header, exclude=None):
+    """Retorna colunas de dimensao SIDRA que precisam estar em Total."""
+    exclude = exclude or set()
+    keys = []
+    for key in header:
+        if key in exclude:
+            continue
+        if re.match(r"D\d+N$", key) and key != "D1N":
+            label = str(header.get(key, "")).lower()
+            if "variável" in label or "variable" in label or "unidade" in label:
+                continue
+            keys.append(key)
+    return keys
+
+
+def row_total_score(row, keys):
+    """Pontua linhas mais agregadas sem exigir que todas as dimensoes digam Total."""
+    labels = [str(row.get(key, "")).strip().lower() for key in keys]
+    labels = [label for label in labels if label]
+    total_words = ("total", "ambos", "todas", "todos", "sem especificar")
+    total_hits = sum(1 for label in labels if any(word in label for word in total_words))
+    return total_hits, -len(labels)
 
 
 def get_meta(tid):
@@ -102,7 +170,13 @@ def build_mesh():
         "https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR"
         "?formato=application/json&qualidade=minima&intrarregiao=municipio"
     )
-    save(fetch(url, timeout=90), "mesh.json")
+    topo = fetch(url, timeout=90)
+    codes = collect_topo_codes(topo)
+    if len(codes) != EXPECTED_MUNICIPALITIES:
+        raise RuntimeError(
+            f"Malha municipal deveria ter {EXPECTED_MUNICIPALITIES} codigos, veio {len(codes)}"
+        )
+    save(topo, "mesh.json")
 
 
 # -- 2. Limites estaduais --
@@ -121,10 +195,16 @@ def build_states():
 def build_municipios():
     print("\n[3/7] Nomes + populacao + area...")
 
+    mesh_codes = load_mesh_codes()
+    if not mesh_codes:
+        raise RuntimeError("mesh.json nao encontrado ou sem codigos")
+
     names = fetch("https://servicodados.ibge.gov.br/api/v1/localidades/municipios")
     munis = {}
     for item in names:
-        code = str(item["id"])
+        code = normalize_muni_code(item.get("id"))
+        if not code or code not in mesh_codes:
+            continue
         uf = ""
         try:
             uf = item["microrregiao"]["mesorregiao"]["UF"]["sigla"]
@@ -141,13 +221,13 @@ def build_municipios():
     # Populacao (tabela 9514, total ambos os sexos, todas as idades)
     print("  Baixando populacao (9514)...")
     pop = fetch(
-        f"{SIDRA}/t/9514/n6/all/v/93/p/last%201/c2/6794/c287/100362/c286/113635",
+        f"{SIDRA}/t/9514/n6/all/v/93/p/{CENSO_PERIOD}/c2/6794/c287/100362/c286/113635",
         timeout=90,
     )
     ck, vk = detect_keys(pop[0])
     n = 0
     for row in pop[1:]:
-        code = str(row.get(ck, "")).strip()
+        code = normalize_muni_code(row.get(ck))
         if not code:
             continue
         try:
@@ -164,7 +244,7 @@ def build_municipios():
     # preciso filtrar so a linha de area
     print("  Baixando area territorial (4714)...")
     try:
-        area = fetch(f"{SIDRA}/t/4714/n6/all/v/allxp/p/last%201", timeout=90)
+        area = fetch(f"{SIDRA}/t/4714/n6/all/v/allxp/p/{CENSO_PERIOD}", timeout=90)
         header = area[0]
         ck2, vk2 = detect_keys(header)
 
@@ -185,7 +265,7 @@ def build_municipios():
                 if "rea" not in vn or "densidade" in vn:
                     continue
 
-            code = str(row.get(ck2, "")).strip()
+            code = normalize_muni_code(row.get(ck2))
             val = parse_float(row.get(vk2))
             if code and val and val > 0 and code in munis:
                 munis[code]["a"] = round(val, 3)
@@ -194,7 +274,10 @@ def build_municipios():
     except Exception as e:
         print(f"  Area falhou: {e}")
 
-    save(munis, "municipios.json")
+    missing = sorted(mesh_codes - set(munis))
+    if missing:
+        raise RuntimeError(f"Municipios sem nome na malha: {missing[:5]}")
+    save({code: munis[code] for code in sorted(munis)}, "municipios.json")
 
 
 # -- 4. Urbanizacao (tabela 9923) --
@@ -203,16 +286,14 @@ def build_urbanizacao():
     print("\n[4/7] Urbanizacao (tabela 9923)...")
 
     # c1/1,2 = urbana, rural
-    url = f"{SIDRA}/t/9923/n6/all/v/93/p/last%201/c1/1,2"
+    url = f"{SIDRA}/t/9923/n6/all/v/93/p/{CENSO_PERIOD}/c1/1,2"
     try:
         data = fetch(url, timeout=120)
     except Exception as e:
-        print(f"  Falhou: {e}")
-        return
+        raise RuntimeError(f"Urbanizacao falhou: {e}") from e
 
     if not data or len(data) < 2:
-        print("  Resposta vazia.")
-        return
+        raise RuntimeError("Urbanizacao: resposta vazia")
 
     header = data[0]
     ck, vk = detect_keys(header)
@@ -240,12 +321,11 @@ def build_urbanizacao():
                 break
 
     if not class_key:
-        print("  Nao encontrou coluna de situacao.")
-        return
+        raise RuntimeError("Urbanizacao: nao encontrou coluna de situacao")
 
     grouped = {}
     for row in data[1:]:
-        code = str(row.get(ck, "")).strip()
+        code = normalize_muni_code(row.get(ck))
         label = str(row.get(class_key, "")).strip().lower()
         val = parse_float(row.get(vk))
         if not code or val is None:
@@ -253,7 +333,7 @@ def build_urbanizacao():
         if "total" in label:
             continue
         if code not in grouped:
-            grouped[code] = {"u": 0, "r": 0}
+            grouped[code] = {"u": None, "r": None}
         if "urban" in label:
             grouped[code]["u"] = val
         elif "rural" in label:
@@ -261,6 +341,8 @@ def build_urbanizacao():
 
     result = {}
     for code, d in grouped.items():
+        if d["u"] is None or d["r"] is None:
+            continue
         t = d["u"] + d["r"]
         if t > 0:
             result[code] = {
@@ -269,8 +351,9 @@ def build_urbanizacao():
             }
 
     print(f"  {len(result)} municipios")
-    if result:
-        save(result, "urbanizacao.json")
+    if not result:
+        raise RuntimeError("Urbanizacao: nenhum municipio gerado")
+    save(result, "urbanizacao.json")
 
 
 # -- 5. Faixa etaria (tabela 9514, por UF pra nao estourar 50k) --
@@ -280,8 +363,7 @@ def build_faixa_etaria():
 
     meta = get_meta(9514)
     if not meta:
-        print("  Sem metadados. Pulando.")
-        return
+        raise RuntimeError("Faixa etaria: sem metadados")
 
     # classificacao 287 = Idade
     c287 = None
@@ -291,26 +373,30 @@ def build_faixa_etaria():
             break
 
     if not c287:
-        print("  Classificacao 287 nao encontrada.")
-        return
+        raise RuntimeError("Faixa etaria: classificacao 287 nao encontrada")
 
-    # grupos quinquenais: "X a Y anos" ou "X anos ou mais"
+    # grupos quinquenais, incluindo menores de 1 ano.
     quint = []
     for cat in c287.get("categorias", []):
-        nome = cat["nome"]
-        if re.match(r"^\d+ a \d+ anos$", nome) or re.match(r"^\d+ anos ou mais$", nome):
+        nome = cat["nome"].lower()
+        if (
+            "menos de 1" in nome
+            or "menor de 1" in nome
+            or re.match(r"^\d+ a \d+ anos$", nome)
+            or re.match(r"^\d+ anos ou mais$", nome)
+        ):
             quint.append(str(cat["id"]))
 
     print(f"  {len(quint)} grupos quinquenais")
     if not quint:
-        return
+        raise RuntimeError("Faixa etaria: nenhum grupo de idade encontrado")
 
     codes_str = ",".join(quint)
     result = {}
 
     for i, uf in enumerate(UFS):
         url = (
-            f"{SIDRA}/t/9514/n6/in%20n3%20{uf}/v/93/p/last%201"
+            f"{SIDRA}/t/9514/n6/in%20n3%20{uf}/v/93/p/{CENSO_PERIOD}"
             f"/c2/6794/c287/{codes_str}/c286/113635"
         )
         try:
@@ -320,7 +406,7 @@ def build_faixa_etaria():
             continue
 
         if not data or len(data) < 2:
-            continue
+            raise RuntimeError(f"Faixa etaria: resposta vazia na UF {uf}")
 
         header = data[0]
         ck, vk = detect_keys(header)
@@ -340,11 +426,11 @@ def build_faixa_etaria():
                 break
 
         if not age_key:
-            continue
+            raise RuntimeError(f"Faixa etaria: coluna de idade nao encontrada na UF {uf}")
 
         grouped = {}
         for row in data[1:]:
-            code = str(row.get(ck, "")).strip()
+            code = normalize_muni_code(row.get(ck))
             label = str(row.get(age_key, "")).strip()
             val = parse_float(row.get(vk))
             if not code or val is None:
@@ -384,8 +470,9 @@ def build_faixa_etaria():
         time.sleep(0.3)
 
     print(f"  {len(result)} municipios")
-    if result:
-        save(result, "faixa-etaria.json")
+    if not result:
+        raise RuntimeError("Faixa etaria: nenhum municipio gerado")
+    save(result, "faixa-etaria.json")
 
 
 def _extract_age(label):
@@ -402,36 +489,40 @@ def _extract_age(label):
 def build_educacao():
     print("\n[6/7] Alfabetizacao (tabela 9543)...")
 
-    url = f"{SIDRA}/t/9543/n6/all/v/allxp/p/last%201"
+    url = f"{SIDRA}/t/9543/n6/all/v/allxp/p/{CENSO_PERIOD}"
     try:
         data = fetch(url, timeout=120)
     except Exception as e:
-        print(f"  Falhou: {e}")
-        return
+        raise RuntimeError(f"Educacao falhou: {e}") from e
 
     if not data or len(data) < 2:
-        print("  Resposta vazia.")
-        return
+        raise RuntimeError("Educacao: resposta vazia")
 
     header = data[0]
     ck, vk = detect_keys(header)
+    total_keys = find_dimension_keys(header, exclude={ck})
 
-    # a tabela pode ter varias linhas por municipio (sexo, cor, idade)
-    # pegar o maior valor por municipio (taxa total > subgrupo)
-    result = {}
+    candidates = {}
     for row in data[1:]:
-        code = str(row.get(ck, "")).strip()
+        code = normalize_muni_code(row.get(ck))
         if not code:
             continue
         val = parse_float(row.get(vk))
         if val is not None and 0 < val <= 100:
-            existing = result.get(code)
-            if not existing or val > existing["taxa_alfabetizacao"]:
-                result[code] = {"taxa_alfabetizacao": round(val, 2)}
+            score = row_total_score(row, total_keys)
+            existing = candidates.get(code)
+            if not existing or score > existing[0]:
+                candidates[code] = (score, val)
+
+    result = {
+        code: {"taxa_alfabetizacao": round(val, 2)}
+        for code, (_score, val) in candidates.items()
+    }
 
     print(f"  {len(result)} municipios")
-    if result:
-        save(result, "educacao.json")
+    if not result:
+        raise RuntimeError("Educacao: nenhum municipio gerado")
+    save(result, "educacao.json")
 
 
 # -- 7. Renda (tabela 10295) --
@@ -439,16 +530,14 @@ def build_educacao():
 def build_renda():
     print("\n[7/7] Rendimento (tabela 10295)...")
 
-    url = f"{SIDRA}/t/10295/n6/all/v/allxp/p/last%201"
+    url = f"{SIDRA}/t/10295/n6/all/v/allxp/p/{CENSO_PERIOD}"
     try:
         data = fetch(url, timeout=120)
     except Exception as e:
-        print(f"  Falhou: {e}")
-        return
+        raise RuntimeError(f"Renda falhou: {e}") from e
 
     if not data or len(data) < 2:
-        print("  Resposta vazia.")
-        return
+        raise RuntimeError("Renda: resposta vazia")
 
     header = data[0]
     ck, vk = detect_keys(header)
@@ -461,9 +550,10 @@ def build_renda():
                 vnk = k
                 break
 
-    result = {}
+    total_keys = find_dimension_keys(header, exclude={ck, vnk})
+    candidates = {}
     for row in data[1:]:
-        code = str(row.get(ck, "")).strip()
+        code = normalize_muni_code(row.get(ck))
         if not code:
             continue
         if vnk:
@@ -472,13 +562,20 @@ def build_renda():
                 continue
         val = parse_float(row.get(vk))
         if val is not None and 0 < val < 50000:
-            existing = result.get(code)
-            if not existing or val < existing["renda_media"]:
-                result[code] = {"renda_media": round(val, 2)}
+            score = row_total_score(row, total_keys)
+            existing = candidates.get(code)
+            if not existing or score > existing[0]:
+                candidates[code] = (score, val)
+
+    result = {
+        code: {"renda_media": round(val, 2)}
+        for code, (_score, val) in candidates.items()
+    }
 
     print(f"  {len(result)} municipios")
-    if result:
-        save(result, "renda.json")
+    if not result:
+        raise RuntimeError("Renda: nenhum municipio gerado")
+    save(result, "renda.json")
 
 
 # -- Main --
@@ -497,6 +594,11 @@ def main():
     build_faixa_etaria()
     build_educacao()
     build_renda()
+
+    from validate_data import main as validate_data_main
+
+    if validate_data_main() != 0:
+        raise RuntimeError("Validacao dos dados gerados falhou")
 
     files = sorted(OUT.glob("*.json"))
     total = sum(f.stat().st_size for f in files) / 1024

@@ -1,7 +1,8 @@
-// ui/export.js -- exportacao de dados selecionados em CSV e XLSX
+// ui/export.js -- exportacao do recorte atual em CSV e XLSX
 
 import * as state from '../state.js';
 import * as data from '../data.js';
+import { matchesFilter } from './state-filter.js';
 import { dbg } from '../utils/debug.js';
 
 const $csvBtn = document.getElementById('export-csv-btn');
@@ -12,23 +13,29 @@ export function init() {
   $xlsxBtn.addEventListener('click', exportXLSX);
 
   state.on('selection:changed', updateButtons);
+  state.on('data:ready', updateButtons);
+  state.on('filter:changed', updateButtons);
   updateButtons();
 }
 
 function updateButtons() {
-  const hasSelection = state.selection.size > 0;
-  $csvBtn.disabled = !hasSelection;
-  $xlsxBtn.disabled = !hasSelection;
+  const hasData = state.ui.namesLoaded && state.muniData.size > 0;
+  $csvBtn.disabled = !hasData;
+  $xlsxBtn.disabled = !hasData;
 }
 
 function buildExportData() {
   const themeId = state.ui.activeTheme;
   const subvar = state.ui.activeSubvar;
   const theme = data.THEMES[themeId];
+  const selectedOnly = state.selection.size > 0;
+  const codes = selectedOnly
+    ? [...state.selection.keys()]
+    : [...state.muniData.keys()].filter((code) => matchesFilter(code));
 
-  const headers = ['Código IBGE', 'Município', 'UF', 'Grupo', 'População'];
-
+  const headers = ['Codigo IBGE', 'Municipio', 'UF', 'Grupo', 'Populacao'];
   const hasThemeCol = themeId !== 'populacao' && theme?.loaded;
+
   if (hasThemeCol) {
     const label = subvar
       ? theme.subvars?.find((s) => s.id === subvar)?.label || theme.label
@@ -36,33 +43,43 @@ function buildExportData() {
     headers.push(label);
   }
 
-  const rows = [];
-  state.selection.forEach((group, code) => {
+  const rows = codes.map((code) => {
     const d = state.muniData.get(code) || {};
-    const row = [code, d.name || '', d.uf || '', group, d.pop ?? ''];
+    const row = [code, d.name || '', d.uf || '', state.selection.get(code) || '', d.pop ?? ''];
 
     if (hasThemeCol) {
       const val = data.getThemeValue(code, themeId, subvar);
       row.push(val ?? '');
     }
 
-    rows.push(row);
+    return row;
   });
 
   rows.sort((a, b) => (Number(b[4]) || 0) - (Number(a[4]) || 0));
 
-  return { headers, rows };
+  const ufLabel = state.ui.activeUFs?.size > 0 ? [...state.ui.activeUFs].join(', ') : 'todos';
+  const metadata = [
+    ['GeoDemoBrasil - Exportacao de dados'],
+    ['Data', new Date().toLocaleDateString('pt-BR')],
+    ['Fonte', 'IBGE - Censo Demografico 2022'],
+    ['Recorte', selectedOnly ? 'municipios selecionados' : 'filtro atual'],
+    ['UFs', ufLabel],
+    ['Tema ativo', theme?.label || themeId],
+    ['Registros', String(rows.length)],
+  ];
+
+  return { headers, rows, metadata };
 }
 
 function exportCSV() {
-  const { headers, rows } = buildExportData();
-
+  const { headers, rows, metadata } = buildExportData();
   const csvContent = [
+    ...metadata.map((row) => row.map(escapeCSV).join(';')),
+    '',
     headers.map(escapeCSV).join(';'),
     ...rows.map((row) => row.map(escapeCSV).join(';')),
   ].join('\n');
 
-  // BOM pro Excel reconhecer UTF-8
   const bom = '\uFEFF';
   const blob = new Blob([bom + csvContent], { type: 'text/csv;charset=utf-8;' });
   downloadBlob(blob, generateFilename('csv'));
@@ -72,28 +89,20 @@ function exportCSV() {
 async function exportXLSX() {
   try {
     const XLSX = await import('xlsx');
-    const { headers, rows } = buildExportData();
+    const { headers, rows, metadata } = buildExportData();
 
     const wsData = [headers, ...rows];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
-
-    ws['!cols'] = headers.map((h, i) => {
+    ws['!cols'] = headers.map((_h, i) => {
       if (i === 0) return { wch: 12 };
       if (i === 1) return { wch: 35 };
       return { wch: 18 };
     });
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Municípios');
+    XLSX.utils.book_append_sheet(wb, ws, 'Municipios');
 
-    const meta = [
-      ['GeoDemoBrasil — Exportação de dados'],
-      ['Data', new Date().toLocaleDateString('pt-BR')],
-      ['Tema ativo', data.THEMES[state.ui.activeTheme]?.label || state.ui.activeTheme],
-      ['Municípios selecionados', String(state.selection.size)],
-      ['Fonte', 'IBGE — Censo Demográfico 2022'],
-    ];
-    const wsMeta = XLSX.utils.aoa_to_sheet(meta);
+    const wsMeta = XLSX.utils.aoa_to_sheet(metadata);
     wsMeta['!cols'] = [{ wch: 30 }, { wch: 40 }];
     XLSX.utils.book_append_sheet(wb, wsMeta, 'Metadados');
 

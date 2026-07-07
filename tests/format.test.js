@@ -23,7 +23,7 @@ global.document = {
   },
 };
 
-let fmtPop, fmtPercent, fmtCurrency, fmtCompact, fmtDec, fmtDec2;
+let fmtPop, fmtPercent, fmtCurrency, fmtCompact;
 
 before(async () => {
   const mod = await import('../src/utils/format.js');
@@ -31,8 +31,6 @@ before(async () => {
   fmtPercent = mod.fmtPercent;
   fmtCurrency = mod.fmtCurrency;
   fmtCompact = mod.fmtCompact;
-  fmtDec = mod.fmtDec;
-  fmtDec2 = mod.fmtDec2;
 });
 
 describe('fmtPop', () => {

@@ -189,9 +189,17 @@ export function updateLegend(map, themeId) {
     barHtml += '</div>';
 
     const labels = palette.labels;
-    const labelsHtml = `<div class="legend-labels"><span>${labels[0]}</span><span>${labels[labels.length - 1]}</span></div>`;
+    const labelsHtml =
+      '<div class="legend-labels">' +
+      labels.map((label) => `<span>${label}</span>`).join('') +
+      '</div>';
+    const scaleLabel = palette.scale === 'log' ? 'log' : 'linear';
+    const noDataHtml =
+      '<div class="legend-nodata"><span class="legend-nodata-swatch"></span><span>sem dado</span></div>';
 
-    div.innerHTML = `<div class="legend-title">${title}</div>${barHtml}${labelsHtml}`;
+    div.innerHTML =
+      `<div class="legend-title">${title}<span>${scaleLabel}</span></div>` +
+      `${barHtml}${labelsHtml}${noDataHtml}`;
     return div;
   };
   legendControl.addTo(map);

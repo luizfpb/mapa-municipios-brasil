@@ -13,9 +13,6 @@ test.describe('Troca de tema', () => {
     const select = page.locator('#theme-select');
     await select.selectOption('densidade');
 
-    // aguardar carregamento do tema
-    await page.waitForTimeout(2000);
-
     // select deve ter o valor correto
     await expect(select).toHaveValue('densidade');
 
@@ -31,8 +28,6 @@ test.describe('Troca de tema', () => {
   test('tema com subvariaveis mostra dropdown extra', async ({ page }) => {
     const select = page.locator('#theme-select');
     await select.selectOption('faixa-etaria');
-
-    await page.waitForTimeout(2000);
 
     const subvar = page.locator('#theme-subvar');
     await expect(subvar).toBeVisible();

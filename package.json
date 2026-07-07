@@ -15,6 +15,7 @@
     "format:check": "prettier --check 'src/**/*.{js,css}' 'tests/**/*.js'",
     "test": "node --test tests/format.test.js tests/state.test.js",
     "test:e2e": "playwright test",
+    "data:validate": "python scripts/validate_data.py",
     "deploy": "gh-pages -d dist"
   },
   "dependencies": {

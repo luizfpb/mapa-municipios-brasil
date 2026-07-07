@@ -9,12 +9,12 @@ test.describe('Exportação', () => {
     await expect(overlay).toHaveClass(/hidden/, { timeout: 45000 });
   });
 
-  test('botoes de export desabilitados sem selecao', async ({ page }) => {
+  test('botoes de export habilitados com dados carregados', async ({ page }) => {
     const csvBtn = page.locator('#export-csv-btn');
     const xlsxBtn = page.locator('#export-xlsx-btn');
 
-    await expect(csvBtn).toBeDisabled();
-    await expect(xlsxBtn).toBeDisabled();
+    await expect(csvBtn).toBeEnabled();
+    await expect(xlsxBtn).toBeEnabled();
   });
 
   test('CSV download dispara apos selecao', async ({ page }) => {

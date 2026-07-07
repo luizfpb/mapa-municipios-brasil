@@ -10,6 +10,7 @@ const $listCount = document.getElementById('list-count');
 
 export function init() {
   state.on('selection:changed', render);
+  $list.addEventListener('click', handleClick, { capture: false });
   render();
 }
 
@@ -50,8 +51,6 @@ function render() {
       );
     })
     .join('');
-
-  $list.addEventListener('click', handleClick, { capture: false });
 }
 
 function handleClick(e) {

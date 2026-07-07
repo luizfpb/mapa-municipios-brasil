@@ -12,7 +12,7 @@ from pathlib import Path
 # adicionar scripts/ ao path pra importar build
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from build import parse_float, detect_keys, _extract_age
+from build import parse_float, detect_keys, _extract_age, normalize_muni_code
 
 
 class TestParseFloat(unittest.TestCase):
@@ -80,6 +80,17 @@ class TestExtractAge(unittest.TestCase):
 
     def test_sem_numero(self):
         self.assertIsNone(_extract_age("Total"))
+
+
+class TestNormalizeMuniCode(unittest.TestCase):
+    def test_codigo_valido(self):
+        self.assertEqual(normalize_muni_code("3100104"), "3100104")
+
+    def test_remove_pontuacao(self):
+        self.assertEqual(normalize_muni_code("3.100.104"), "3100104")
+
+    def test_rejeita_codigo_longo(self):
+        self.assertIsNone(normalize_muni_code("12345678"))
 
 
 if __name__ == "__main__":
